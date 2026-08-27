@@ -27,3 +27,6 @@ android/.gradle/
 android/app/.cxx/
 android/app/build/
 android/app/.externalNativeBuild/
+# libpng/libcurl .so's copied in from vcpkg (arm64-android-dynamic) by
+# CMakeLists.txt at configure time -- regenerated, not source.
+android/app/libs/

@@ -2,23 +2,9 @@ cmake_minimum_required(VERSION 3.12)
 
 project(WRATHPLACES C)
 
-# The actual DarkPlaces/Wrathplaces engine sources live at the repo root,
-# four directories up from here (android/app/jni/src/).
 get_filename_component(WRATH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
 
-# ---------------------------------------------------------------------------
-# Source list
-#
-# This mirrors makefile.inc's OBJ_COMMON + OBJ_MENU + OBJ_SDL object lists,
-# translated to a client-only (non-dedicated-server) Android build:
-#   - all Win32/WGL/GLX/macOS/legacy-audio backends are dropped
-#   - CD audio uses the null backend (cd_sdl.c is an SDL1.2-only no-op on
-#     SDL2 anyway; cd_null.c is the equivalent of building with DP_CDDA=disabled)
-#   - video capture (cap_avi.c/cap_ogg.c) is left out; every call site is
-#     guarded by CONFIG_VIDEO_CAPTURE, which is simply not defined below
-#   - crypto-keygen-standalone.c is a separate offline tool, never part of
-#     the client build
-# ---------------------------------------------------------------------------
+# Mirrors makefile.inc's OBJ_COMMON+OBJ_MENU+OBJ_SDL, client-only
 
 set(WRATH_COMMON_SOURCES
     bih.c
@@ -150,27 +136,24 @@ target_compile_definitions(main PRIVATE
     CONFIG_CD
     _FILE_OFFSET_BITS=64
     __KERNEL_STRICT_NAMES
-    # This build only ever ships WRATH, and SDL's Android Java glue passes no
-    # argv by default (SDLActivity.getArguments() returns an empty array, and
-    # argv[0] never contains "wrath"), so COM_InitGameType's normal
-    # filename/cmdline detection (common.c:1486) would silently default to
-    # plain Quake (gamedir "id1") instead of WRATH (gamedir "kp1"). Force it.
+    # SDL's Android glue passes no argv, so COM_InitGameType can't
+    # autodetect "wrath" from argv[0]/cmdline (common.c:1486) -- force it.
     FORCEGAME=\"wrath\"
+    # jpeg.c:520 warns dlopen() doesn't work reliably on Android; it has a
+    # real static-link escape hatch (unlike png/curl below), so use it.
+    LINK_TO_LIBJPEG
 )
 
-# NOTE: quakedef.h forces LINK_TO_ZLIB / LINK_TO_LIBVORBIS /
-# DP_FREETYPE_STATIC under __ANDROID__ (unlike every other platform, where
-# these ride the dlopen-with-graceful-fallback path) -- so on Android these
-# three need to actually be linked in as real libraries. libogg/libvorbis/
-# freetype come from vcpkg (arm64-android triplet, static by default);
-# zlib is provided by the NDK sysroot itself.
+# quakedef.h forces LINK_TO_ZLIB/LINK_TO_LIBVORBIS/DP_FREETYPE_STATIC under
+# __ANDROID__, so these need real libs: vcpkg (static) for ogg/vorbis/
+# freetype/jpeg, the NDK sysroot for zlib.
 find_package(Freetype REQUIRED)
 find_package(Ogg CONFIG REQUIRED)
 find_package(Vorbis CONFIG REQUIRED)
+find_package(JPEG REQUIRED)
 
-# SDL2 is a CMake target created by add_subdirectory(SDL) in the parent
-# CMakeLists.txt (android/app/jni/CMakeLists.txt), not a system library --
-# link it directly by target name rather than via find_library().
+# SDL2 is a CMake target (from add_subdirectory(SDL) in the parent
+# CMakeLists.txt), not a system library -- link it by target name.
 find_library(ANDROID_LOG log)
 find_library(ANDROID_LIB android)
 find_library(GLES2_LIB GLESv2)
@@ -185,6 +168,7 @@ target_link_libraries(main
     Vorbis::vorbisfile
     Vorbis::vorbisenc
     Ogg::ogg
+    JPEG::JPEG
     ${ANDROID_LOG}
     ${ANDROID_LIB}
     ${GLES2_LIB}
@@ -192,3 +176,22 @@ target_link_libraries(main
     ${Z_LIB}
     ${M_LIB}
 )
+
+# png/curl have no LINK_TO_* option (image_png.c/libcurl.c only dlopen()),
+# so copy the vcpkg-built .so's (arm64-android-dynamic triplet) into jniLibs
+# under the bare names Sys_LoadLibrary searches for; skipped gracefully if
+# `vcpkg install libpng:arm64-android-dynamic curl:arm64-android-dynamic
+# --overlay-triplets=<repo>/android/vcpkg-triplets` hasn't been run yet.
+get_filename_component(VCPKG_DYNAMIC_LIB_DIR "${WRATH_VCPKG_ROOT}/installed/arm64-android-dynamic/lib" ABSOLUTE)
+set(WRATH_JNILIBS_DIR "${WRATH_ROOT}/android/app/libs/arm64-v8a")
+
+if(EXISTS "${VCPKG_DYNAMIC_LIB_DIR}")
+    file(MAKE_DIRECTORY "${WRATH_JNILIBS_DIR}")
+    foreach(dlopen_lib libpng.so libcurl.so libssl.so libcrypto.so libz.so)
+        execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+            "${VCPKG_DYNAMIC_LIB_DIR}/${dlopen_lib}"
+            "${WRATH_JNILIBS_DIR}/${dlopen_lib}")
+    endforeach()
+else()
+    message(STATUS "vcpkg arm64-android-dynamic packages not found at ${VCPKG_DYNAMIC_LIB_DIR} -- skipping libpng/libcurl bundling (engine will run without them)")
+endif()

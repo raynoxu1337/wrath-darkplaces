@@ -1,0 +1,88 @@
+def buildAsLibrary = project.hasProperty('BUILD_AS_LIBRARY');
+def buildAsApplication = !buildAsLibrary
+
+// Set the VCPKG_ROOT environment variable (or pass -PvcpkgRoot=/path/to/vcpkg)
+// to point at your local vcpkg checkout.
+def vcpkgRoot = project.findProperty('vcpkgRoot') ?: System.getenv('VCPKG_ROOT')
+if (!vcpkgRoot) {
+    throw new GradleException("VCPKG_ROOT is not set. Export VCPKG_ROOT=/path/to/vcpkg or pass -PvcpkgRoot=/path/to/vcpkg.")
+}
+if (buildAsApplication) {
+    apply plugin: 'com.android.application'
+}
+else {
+    apply plugin: 'com.android.library'
+}
+
+android {
+    if (buildAsApplication) {
+        // TODO: rename to your own reverse-DNS package before shipping.
+        namespace "org.wrathplaces.game"
+    }
+    compileSdkVersion 34
+    ndkVersion "25.2.9519653"
+    defaultConfig {
+        // vcpkg's arm64-android triplet builds against API 28
+        // (VCPKG_CMAKE_SYSTEM_VERSION) -- keep the app's floor aligned so
+        // the statically-linked vcpkg libs (libogg/libvorbis/freetype) see
+        // the same platform the game itself targets.
+        minSdkVersion 28
+        targetSdkVersion 34
+        versionCode 1
+        versionName "1.0"
+        externalNativeBuild {
+            cmake {
+                arguments "-DANDROID_STL=c++_shared",
+                          // vcpkg's toolchain file takes over as
+                          // CMAKE_TOOLCHAIN_FILE (the last -D wins over
+                          // AGP's own NDK toolchain flag earlier on the
+                          // command line) and chainloads the real NDK
+                          // toolchain itself for the actual compiler/sysroot.
+                          "-DCMAKE_TOOLCHAIN_FILE=${vcpkgRoot}/scripts/buildsystems/vcpkg.cmake",
+                          "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=${android.ndkDirectory}/build/cmake/android.toolchain.cmake",
+                          "-DVCPKG_TARGET_TRIPLET=arm64-android"
+                abiFilters 'arm64-v8a'
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+    applicationVariants.all { variant ->
+        tasks["merge${variant.name.capitalize()}Assets"]
+            .dependsOn("externalNativeBuild${variant.name.capitalize()}")
+    }
+    if (!project.hasProperty('EXCLUDE_NATIVE_LIBS')) {
+        sourceSets.main {
+            jniLibs.srcDir 'libs'
+        }
+        externalNativeBuild {
+            cmake {
+                path 'jni/CMakeLists.txt'
+            }
+        }
+       
+    }
+    lint {
+        abortOnError false
+    }
+
+    if (buildAsLibrary) {
+        libraryVariants.all { variant ->
+            variant.outputs.each { output ->
+                def outputFile = output.outputFile
+                if (outputFile != null && outputFile.name.endsWith(".aar")) {
+                    def fileName = "org.libsdl.app.aar";
+                    output.outputFile = new File(outputFile.parent, fileName);
+                }
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+}

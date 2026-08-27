@@ -30,6 +30,11 @@
 # endif
 #endif
 
+#ifdef __ANDROID__
+// include SDL for SDL_AndroidGetExternalStoragePath()
+# include <SDL.h>
+#endif
+
 #include <limits.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -1956,7 +1961,14 @@ void FS_Init (void)
 #elif defined(WIN32)
 		strlcpy(fs_basedir, ".", sizeof(fs_basedir));
 #elif defined(__ANDROID__)
-		dpsnprintf(fs_basedir, sizeof(fs_basedir), "/sdcard/%s/", gameuserdirname);
+		// Use the app-specific external storage directory
+		// (Android/data/<package>/files/) rather than raw /sdcard/ paths --
+		// it needs no runtime storage permissions on any supported Android
+		// version, unlike the legacy shared-storage location. This directory
+		// itself is the "game directory" (matching desktop semantics, where
+		// the binary sits directly alongside gamedirname1, e.g. kp1/) --
+		// no extra gameuserdirname wrapper folder.
+		dpsnprintf(fs_basedir, sizeof(fs_basedir), "%s/", SDL_AndroidGetExternalStoragePath());
 #elif defined(MACOSX)
 		// FIXME: is there a better way to find the directory outside the .app, without using Objective-C?
 		if (strstr(com_argv[0], ".app/"))

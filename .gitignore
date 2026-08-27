@@ -1,0 +1,29 @@
+# Build artifacts (desktop/makefile build)
+*.o
+*.d
+*.obj
+*.iobj
+*.pdb
+*.tlog
+*.log
+*.res
+*.recipe
+*.exe
+*.ipdb
+*.db
+*.db-wal
+*.db-shm
+*.ipch
+*.opendb
+*.user
+.DS_Store
+wrath
+wrath-dedicated
+
+# Android (Gradle/CMake build outputs and machine-local config --
+# everything else under android/ is real project source and stays tracked)
+android/local.properties
+android/.gradle/
+android/app/.cxx/
+android/app/build/
+android/app/.externalNativeBuild/
